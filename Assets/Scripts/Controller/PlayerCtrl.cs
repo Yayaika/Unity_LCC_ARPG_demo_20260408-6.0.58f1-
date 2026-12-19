@@ -51,6 +51,11 @@ public class PlayerCtrl : BaseCtrl
     /// 是否可以執行空中跳躍
     /// </summary>
     public bool CanAirJump => _airJumpCount > 0;
+
+    /// <summary>
+    /// 是否開啟無限衝刺 (SettingsManager 尚未載入時視為關閉)
+    /// </summary>
+    private bool InfiniteDash => SettingsManager.Instance != null && SettingsManager.Instance.InfiniteDash;
     #endregion 公用参数
 
     #region 復活參數
@@ -92,7 +97,8 @@ public class PlayerCtrl : BaseCtrl
     private void OnEnable()
     {
         GameManager.SetCurrentPlayer(this);
-        SetOnHPChangedEvent(GameManager.UpdatePlayerHPBar);
+        // 用 lambda 在每次血量變化時才讀取最新的血條委派，GamingUI 晚載入也能正常更新
+        SetOnHPChangedEvent((hp, maxHP) => GameManager.UpdatePlayerHPBar?.Invoke(hp, maxHP));
         InputCtrl.Play.Enable();
         //操作行爲事件訂閲
         InputCtrl.Play.Jump.performed += Jump;
@@ -100,7 +106,8 @@ public class PlayerCtrl : BaseCtrl
         InputCtrl.Play.Dash.performed += Dash;
 
         // 【關鍵修復】每次載入新場景後，用目前身上的實際血量手動刷新一次 UI 畫面
-        GameManager.UpdatePlayerHPBar(CurrentHP, MaxHP);
+        // 沒有載入 GamingUI 時血條委派為 null，用 ?.Invoke 避免報錯
+        GameManager.UpdatePlayerHPBar?.Invoke(CurrentHP, MaxHP);
     }
 
     private void OnDisable()
@@ -222,7 +229,7 @@ public class PlayerCtrl : BaseCtrl
     private void Dash(InputAction.CallbackContext context)
     {
         // 輸出當前所有狀態，這樣您在 Console 就能直接看懂為何無法衝刺
-        Debug.Log($"[Dash Debug] 狀態: {state} | 無限衝刺: {SettingsManager.Instance.InfiniteDash} | 剩餘次數: {_dashCount}");
+        Debug.Log($"[Dash Debug] 狀態: {state} | 無限衝刺: {InfiniteDash} | 剩餘次數: {_dashCount}");
 
         if (IsDead) return;
 
@@ -240,14 +247,14 @@ public class PlayerCtrl : BaseCtrl
         }
 
         // 核心判斷：如果不開無限衝刺 且 次數用完，才禁止
-        if (!SettingsManager.Instance.InfiniteDash && _dashCount <= 0)
+        if (!InfiniteDash && _dashCount <= 0)
         {
             Debug.Log("衝刺失敗：沒次數了，且未開啟無限衝刺");
             return;
         }
 
         // 執行衝刺前扣除次數 (如果是無限模式則不扣)
-        if (!SettingsManager.Instance.InfiniteDash)
+        if (!InfiniteDash)
         {
             _dashCount--;
             Debug.Log($"衝刺成功，剩餘次數: {_dashCount}");
@@ -349,12 +356,12 @@ public class PlayerCtrl : BaseCtrl
         }
 
         // 6. 更新 UI 血條
-        GameManager.UpdatePlayerHPBar(CurrentHP, MaxHP);
+        GameManager.UpdatePlayerHPBar?.Invoke(CurrentHP, MaxHP);
     }
     public override void TakeDamage(float damage)
     {
         // 直接訪問 SettingsManager 檢查狀態
-        if (SettingsManager.Instance.GodMode)
+        if (SettingsManager.Instance != null && SettingsManager.Instance.GodMode)
         {
             Debug.Log("無敵模式開啟，無視傷害");
             return;
